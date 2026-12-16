@@ -50,7 +50,7 @@
   <!-- Watermark Kecil Pojok Kiri Atas (Menempel pada halaman & ikut tergulir saat di-scroll) -->
   <div aria-hidden="true" class="absolute top-2.5 left-3 z-40 pointer-events-none select-none">
     <span class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-white/85 backdrop-blur-xs border border-slate-300/80 shadow-2xs text-[11px] font-medium tracking-wide text-slate-600/90">
-      Disusun oleh Tri Adh
+      Disusun oleh Tri Adhazi
     </span>
   </div>
 
@@ -71,7 +71,7 @@
         <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
           <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-200 text-xs font-bold tracking-wide uppercase">
             <span class="w-2 h-2 rounded-full bg-rose-400 animate-pulse"></span>
-            Level: Super HOTS • 10 Paket Unik (1.100 Soal)
+            Level: Super HOTS • Made In Tri Adhazi
           </span>
           <span class="text-xs text-slate-300 font-medium bg-white/10 px-3 py-1 rounded-full">
             Dasar KepmenPANRB No. 674 &amp; 678 Tahun 2026
@@ -596,6 +596,12 @@
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
                 <span>Unduh Gambar QRIS</span>
               </button>
+              <label for="customQrisInput"
+                class="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs sm:text-sm font-semibold transition flex items-center gap-2 cursor-pointer">
+                <svg class="w-4 h-4 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                <span>Unggah Gambar QRIS Asli</span>
+              </label>
+              <input type="file" id="customQrisInput" accept="image/*" onchange="handleCustomQrisUpload(event)" class="hidden" />
             </div>
           </div>
         </div>
@@ -3791,6 +3797,26 @@
     // ============================================================
     // GENERATOR KODE QRIS SVG (ISO/IEC 18004 + EMVCo CRC-16)
     // ============================================================
+    function formatEmvTlv(tag, value) {
+      const lenStr = String(value.length).padStart(2, '0');
+      return `${tag}${lenStr}${value}`;
+    }
+
+    function computeLuhnCheckDigit(numericWithoutCheck) {
+      let sum = 0;
+      let shouldDouble = true;
+      for (let i = numericWithoutCheck.length - 1; i >= 0; i--) {
+        let digit = parseInt(numericWithoutCheck.charAt(i), 10);
+        if (shouldDouble) {
+          digit *= 2;
+          if (digit > 9) digit -= 9;
+        }
+        sum += digit;
+        shouldDouble = !shouldDouble;
+      }
+      return String((10 - (sum % 10)) % 10);
+    }
+
     function computeEmvCrc16(payloadWithoutCrcValue) {
       let crc = 0xFFFF;
       for (let i = 0; i < payloadWithoutCrcValue.length; i++) {
@@ -3804,17 +3830,35 @@
     }
 
     function buildQrisPayload() {
+      // 19-digit Merchant PAN sesuai standar NNS GoPay (93600914) + Luhn Check Digit
+      const panBase18 = '936009143026611549';
+      const merchantPan19 = panBase18 + computeLuhnCheckDigit(panBase18);
+
+      const tag26 = formatEmvTlv('26',
+        formatEmvTlv('00', 'ID.CO.GOPAY.WWW') +
+        formatEmvTlv('01', merchantPan19) +
+        formatEmvTlv('02', '1026611549654') +
+        formatEmvTlv('03', 'UMI')
+      );
+
+      const tag51 = formatEmvTlv('51',
+        formatEmvTlv('00', 'ID.CO.QRIS.WWW') +
+        formatEmvTlv('02', 'ID1026611549654') +
+        formatEmvTlv('03', 'UMI')
+      );
+
       const basePayload =
-        '000201' +
-        '010211' +
-        '26590014ID.CO.GOPAY.WWW011893600914302661154902121026611549650303UMI' +
-        '51440014ID.CO.QRIS.WWW0215ID10266115496540303UMI' +
-        '52045999' +
-        '5303360' +
-        '5802ID' +
-        '5929TRI ADHAZI, Digital & Kreatif' +
-        '6017DUSUN YUDHA PUTRA' +
+        formatEmvTlv('00', '01') +
+        formatEmvTlv('01', '11') +
+        tag26 +
+        tag51 +
+        formatEmvTlv('52', '5999') +
+        formatEmvTlv('53', '360') +
+        formatEmvTlv('58', 'ID') +
+        formatEmvTlv('59', 'TRI ADHAZI, Digital & Kreatif') +
+        formatEmvTlv('60', 'DUSUN YUDHA PUTRA') +
         '6304';
+
       return basePayload + computeEmvCrc16(basePayload);
     }
 
@@ -4000,44 +4044,45 @@
           const bit = (vBits >> i) & 1;
           const a = Math.floor(i / 3);
           const b = size - 11 + (i % 3);
-          setFunc(a, b, bit);
           setFunc(b, a, bit);
+          setFunc(a, b, bit);
         }
       }
 
-      // Zigzag data placement
-      const bitStream = [];
-      finalBytes.forEach((b) => {
-        for (let i = 7; i >= 0; i--) bitStream.push((b >> i) & 1);
+      // Zigzag Data Placement & Mask Pattern 0 ((r + c) % 2 === 0)
+      const allBits = [];
+      finalBytes.forEach((byte) => {
+        for (let i = 7; i >= 0; i--) allBits.push((byte >> i) & 1);
       });
 
       let bitIdx = 0;
-      let upward = true;
-      for (let right = size - 1; right >= 1; right -= 2) {
-        if (right === 6) right = 5;
-        for (let vert = 0; vert < size; vert++) {
-          const r = upward ? size - 1 - vert : vert;
-          for (let j = 0; j < 2; j++) {
-            const c = right - j;
+      let dir = -1;
+      for (let col = size - 1; col >= 1; col -= 2) {
+        if (col === 6) col--;
+        for (let step = 0; step < size; step++) {
+          const r = dir === -1 ? (size - 1 - step) : step;
+          for (let dx = 0; dx < 2; dx++) {
+            const c = col - dx;
             if (!isFunc[r][c]) {
-              const rawBit = bitIdx < bitStream.length ? bitStream[bitIdx++] : 0;
-              // Mask 0: (r + c) % 2 === 0
-              modules[r][c] = rawBit ^ ((r + c) % 2 === 0 ? 1 : 0);
+              const bit = bitIdx < allBits.length ? allBits[bitIdx++] : 0;
+              const mask = ((r + c) % 2 === 0) ? 1 : 0;
+              modules[r][c] = bit ^ mask;
             }
           }
         }
-        upward = !upward;
+        dir = -dir;
       }
 
-      // Write Format Info for EC Level M (00) + Mask 0 (000) -> 0x5412
+      // Write Format Info for EC Level M (00) + Mask 0 (000) -> 0x5412 (MSB to LSB sesuai ISO/IEC 18004)
       const fmtBits = 0x5412;
-      for (let i = 0; i <= 5; i++) modules[8][i] = (fmtBits >> i) & 1;
-      modules[8][7] = (fmtBits >> 6) & 1;
+      for (let i = 0; i <= 5; i++) modules[8][i] = (fmtBits >> (14 - i)) & 1;
+      modules[8][7] = (fmtBits >> 8) & 1;
       modules[8][8] = (fmtBits >> 7) & 1;
-      modules[7][8] = (fmtBits >> 8) & 1;
-      for (let i = 9; i < 15; i++) modules[14 - i][8] = (fmtBits >> i) & 1;
-      for (let i = 0; i < 8; i++) modules[size - 1 - i][8] = (fmtBits >> i) & 1;
-      for (let i = 8; i < 15; i++) modules[8][size - 15 + i] = (fmtBits >> i) & 1;
+      modules[7][8] = (fmtBits >> 6) & 1;
+      for (let i = 9; i < 15; i++) modules[14 - i][8] = (fmtBits >> (14 - i)) & 1;
+
+      for (let i = 0; i < 7; i++) modules[size - 1 - i][8] = (fmtBits >> (14 - i)) & 1;
+      for (let i = 0; i < 8; i++) modules[8][size - 8 + i] = (fmtBits >> (7 - i)) & 1;
 
       return modules;
     }
@@ -4046,26 +4091,43 @@
       const wrapper = document.getElementById('qrisSvgWrapper');
       if (!wrapper) return;
 
+      let customImgData = null;
+      try {
+        customImgData = localStorage.getItem('cpns2026_custom_qris_img');
+      } catch (e) {}
+
+      if (customImgData) {
+        wrapper.innerHTML = `
+          <div class="flex flex-col items-center gap-2">
+            <img id="customQrisPreviewImg" src="${customImgData}" alt="Kode QRIS" class="w-56 h-auto rounded-xl object-contain" />
+            <button type="button" onclick="clearCustomQrisImage()" class="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer">
+              Kembalikan ke QRIS Bawaan
+            </button>
+          </div>
+        `;
+        return;
+      }
+
       const payload = buildQrisPayload();
       const matrix = generateQrMatrixLevelM(payload);
       const n = matrix.length;
-      const cell = 3.4;
-      const quiet = 12;
+      const cell = 3.6;
+      const quiet = 16; // Quiet zone >= 4 modul agar mudah terbaca semua kamera
       const qrBoxSize = n * cell + quiet * 2;
-      const totalW = qrBoxSize + 16;
+      const totalW = qrBoxSize + 12;
       const totalH = qrBoxSize + 44;
 
       let rects = '';
       for (let r = 0; r < n; r++) {
         for (let c = 0; c < n; c++) {
           if (matrix[r][c] === 1) {
-            rects += `<rect x="${(8 + quiet + c * cell).toFixed(2)}" y="${(36 + quiet + r * cell).toFixed(2)}" width="${cell}" height="${cell}" fill="#0f172a"/>`;
+            rects += `<rect x="${(6 + quiet + c * cell).toFixed(2)}" y="${(36 + quiet + r * cell).toFixed(2)}" width="${cell}" height="${cell}" fill="#0f172a"/>`;
           }
         }
       }
 
       wrapper.innerHTML = `
-        <svg id="qrisGraphicSvg" xmlns="http://www.w3.org/2000/svg" width="232" height="260" viewBox="0 0 ${totalW} ${totalH}" class="max-w-full h-auto">
+        <svg id="qrisGraphicSvg" xmlns="http://www.w3.org/2000/svg" width="244" height="272" viewBox="0 0 ${totalW} ${totalH}" class="max-w-full h-auto">
           <rect x="0" y="0" width="${totalW}" height="${totalH}" rx="12" fill="#ffffff"/>
           <!-- Header Logo QRIS -->
           <g transform="translate(${totalW / 2 - 42}, 8)">
@@ -4074,32 +4136,44 @@
             <polygon points="13,15 20,15 20,22" fill="#dc2626"/>
             <text x="25" y="18" font-family="Inter, sans-serif" font-size="18" font-weight="900" letter-spacing="1.2" fill="#0f172a">QRIS</text>
           </g>
-          <!-- Aksen Sudut Merah Khas QRIS -->
-          <polygon points="4,64 14,76 14,124 4,136" fill="#dc2626"/>
-          <polygon points="${totalW - 4},${totalH - 64} ${totalW - 4},${totalH - 4} ${totalW - 64},${totalH - 4} ${totalW - 48},${totalH - 14} ${totalW - 14},${totalH - 14} ${totalW - 14},${totalH - 48}" fill="#dc2626"/>
-          <!-- Matriks QR -->
+          <!-- Matriks QR dengan Quiet Zone Bersih -->
           ${rects}
         </svg>
       `;
     }
 
-    function copyQrisNmid() {
-      const tempInput = document.createElement('input');
-      tempInput.value = 'ID1026611549654';
-      document.body.appendChild(tempInput);
-      tempInput.select();
+    function handleCustomQrisUpload(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        try {
+          localStorage.setItem('cpns2026_custom_qris_img', e.target.result);
+        } catch (err) {}
+        renderQrisSupportCard();
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function clearCustomQrisImage() {
       try {
-        document.execCommand('copy');
-        const labelEl = document.getElementById('btnCopyNmidText');
-        if (labelEl) {
-          labelEl.textContent = 'NMID Tersalin!';
-          setTimeout(() => { labelEl.textContent = 'Salin NMID'; }, 2000);
-        }
+        localStorage.removeItem('cpns2026_custom_qris_img');
       } catch (e) {}
-      document.body.removeChild(tempInput);
+      renderQrisSupportCard();
     }
 
     function downloadQrisPng() {
+      const customImg = document.getElementById('customQrisPreviewImg');
+      if (customImg) {
+        const link = document.createElement('a');
+        link.download = 'QRIS_Dukungan_Seikhlasnya.png';
+        link.href = customImg.src;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        return;
+      }
+
       const svgEl = document.getElementById('qrisGraphicSvg');
       if (!svgEl) return;
 
@@ -4112,14 +4186,14 @@
       img.onload = function () {
         const canvas = document.createElement('canvas');
         const scale = 3;
-        canvas.width = 264 * scale;
-        canvas.height = 292 * scale;
+        canvas.width = 276 * scale;
+        canvas.height = 304 * scale;
         const ctx = canvas.getContext('2d');
         ctx.scale(scale, scale);
 
         ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, 264, 292);
-        ctx.drawImage(img, 16, 16, 232, 260);
+        ctx.fillRect(0, 0, 276, 304);
+        ctx.drawImage(img, 16, 16, 244, 272);
 
         const link = document.createElement('a');
         link.download = 'QRIS_Dukungan_Seikhlasnya.png';
